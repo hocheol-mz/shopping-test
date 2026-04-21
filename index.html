@@ -53,7 +53,41 @@
   .stats {
     font-size: 13px;
     color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
   }
+  .conn-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #c9cfda;
+    display: inline-block;
+    transition: background .2s;
+  }
+  .conn-dot.ok { background: #4caf50; box-shadow: 0 0 0 3px rgba(76,175,80,0.15); }
+  .conn-dot.err { background: var(--danger); box-shadow: 0 0 0 3px rgba(239,91,91,0.15); }
+
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: #2b2f3a;
+    color: #fff;
+    padding: 11px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+    transition: transform .3s ease, opacity .3s;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 100;
+    max-width: 90%;
+    text-align: center;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+  .toast.err { background: var(--danger); }
 
   .card {
     background: var(--card);
@@ -219,7 +253,10 @@
 <div class="wrap">
   <header>
     <h1>🛒 쇼핑 리스트</h1>
-    <div class="stats" id="stats">항목 0개</div>
+    <div class="stats">
+      <span id="conn-dot" class="conn-dot" title="연결 상태"></span>
+      <span id="stats">항목 0개</span>
+    </div>
   </header>
 
   <div class="card">
@@ -238,6 +275,10 @@
       <span class="emoji">🧺</span>
       장바구니가 비어있어요.<br/>오늘 필요한 것을 추가해보세요.
     </div>
+    <div class="empty" id="loading" style="display:none">
+      <span class="emoji">⏳</span>
+      Supabase에서 불러오는 중...
+    </div>
 
     <div class="footer">
       <span id="remaining">모두 완료!</span>
@@ -246,42 +287,69 @@
   </div>
 </div>
 
-<script>
-(() => {
-  'use strict';
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  const STORAGE_KEY = 'shopping-list-v1';
+<script type="module">
+  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.46.1';
+
+  // Public project URL & publishable key — safe to expose in client code.
+  // Access is restricted by RLS policies on public.shopping_items.
+  const SUPABASE_URL = 'https://drbzjbvisplrrfsnzuww.supabase.co';
+  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_1MSFgBQOwWYtZ3EPZKL65A_TAxsfaDQ';
+  const TABLE = 'shopping_items';
+
+  const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: false }
+  });
 
   const $ = (id) => document.getElementById(id);
   const input = $('input');
   const addBtn = $('add-btn');
   const listEl = $('list');
   const emptyEl = $('empty');
+  const loadingEl = $('loading');
   const statsEl = $('stats');
   const remainingEl = $('remaining');
   const clearDoneBtn = $('clear-done');
+  const connDot = $('conn-dot');
+  const toastEl = $('toast');
 
-  const load = () => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : [];
-    } catch { return []; }
-  };
-  const save = (items) => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); }
-    catch (e) { console.warn('저장 실패', e); }
-  };
-
-  let items = load();
+  let items = [];
+  let inflight = 0;
 
   const escape = (s) => String(s).replace(/[&<>"']/g, (c) => ({
     '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
   }[c]));
 
+  let toastTimer = null;
+  const toast = (msg, kind = 'info', ms = 3000) => {
+    toastEl.textContent = msg;
+    toastEl.classList.toggle('err', kind === 'err');
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+  };
+
+  const setConn = (ok) => {
+    connDot.classList.toggle('ok', ok === true);
+    connDot.classList.toggle('err', ok === false);
+    connDot.title = ok === true ? 'Supabase 연결됨' : ok === false ? '연결 오류' : '연결 확인 중';
+  };
+
+  const setLoading = (on) => {
+    loadingEl.style.display = on ? 'block' : 'none';
+    if (on) { emptyEl.style.display = 'none'; listEl.style.display = 'none'; }
+  };
+
+  const setBusy = (on) => {
+    inflight += on ? 1 : -1;
+    addBtn.disabled = inflight > 0;
+  };
+
   const render = () => {
     listEl.innerHTML = '';
     if (items.length === 0) {
-      emptyEl.style.display = 'block';
+      if (loadingEl.style.display !== 'block') emptyEl.style.display = 'block';
       listEl.style.display = 'none';
     } else {
       emptyEl.style.display = 'none';
@@ -304,44 +372,126 @@
     remainingEl.textContent = total === 0
       ? '비어있음'
       : remain === 0 ? '🎉 모두 완료!' : `${remain}개 남음`;
-    clearDoneBtn.disabled = done === 0;
+    clearDoneBtn.disabled = done === 0 || inflight > 0;
   };
 
-  const addItem = () => {
+  const fetchAll = async () => {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from(TABLE)
+      .select('id, text, done, created_at')
+      .order('created_at', { ascending: false });
+    setLoading(false);
+    if (error) {
+      setConn(false);
+      toast(`불러오기 실패: ${error.message}`, 'err');
+      throw error;
+    }
+    setConn(true);
+    items = data ?? [];
+    render();
+  };
+
+  const addItem = async () => {
     const text = input.value.trim();
     if (!text) { input.focus(); return; }
-    items.unshift({
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      text,
-      done: false
-    });
-    save(items);
     input.value = '';
+
+    // Optimistic insert with a temp client id
+    const tempId = 'tmp-' + Math.random().toString(36).slice(2, 10);
+    const optimistic = { id: tempId, text, done: false, created_at: new Date().toISOString() };
+    items.unshift(optimistic);
+    render();
+
+    setBusy(true);
+    const { data, error } = await supabase
+      .from(TABLE)
+      .insert({ text, done: false })
+      .select()
+      .single();
+    setBusy(false);
+
+    if (error) {
+      // Rollback
+      items = items.filter(i => i.id !== tempId);
+      render();
+      setConn(false);
+      toast(`추가 실패: ${error.message}`, 'err');
+      input.value = text; // give user their text back
+      input.focus();
+      return;
+    }
+    setConn(true);
+    // Replace temp with real row
+    const idx = items.findIndex(i => i.id === tempId);
+    if (idx !== -1) items[idx] = data;
     render();
     input.focus();
   };
 
-  const toggleItem = (id) => {
+  const toggleItem = async (id) => {
     const it = items.find(i => i.id === id);
-    if (!it) return;
-    it.done = !it.done;
-    save(items);
+    if (!it || String(id).startsWith('tmp-')) return;
+    const prev = it.done;
+    it.done = !prev;
     render();
+
+    setBusy(true);
+    const { error } = await supabase.from(TABLE).update({ done: it.done }).eq('id', id);
+    setBusy(false);
+
+    if (error) {
+      it.done = prev;
+      render();
+      setConn(false);
+      toast(`상태 변경 실패: ${error.message}`, 'err');
+      return;
+    }
+    setConn(true);
   };
 
-  const deleteItem = (id) => {
+  const deleteItem = async (id) => {
+    if (String(id).startsWith('tmp-')) return;
+    const prevItems = items.slice();
     items = items.filter(i => i.id !== id);
-    save(items);
     render();
+
+    setBusy(true);
+    const { error } = await supabase.from(TABLE).delete().eq('id', id);
+    setBusy(false);
+
+    if (error) {
+      items = prevItems;
+      render();
+      setConn(false);
+      toast(`삭제 실패: ${error.message}`, 'err');
+      return;
+    }
+    setConn(true);
   };
 
-  const clearDone = () => {
-    const doneCount = items.filter(i => i.done).length;
-    if (doneCount === 0) return;
-    if (!confirm(`완료된 ${doneCount}개 항목을 모두 지울까요?`)) return;
+  const clearDone = async () => {
+    const doneItems = items.filter(i => i.done);
+    if (doneItems.length === 0) return;
+    if (!confirm(`완료된 ${doneItems.length}개 항목을 모두 지울까요?`)) return;
+
+    const prevItems = items.slice();
     items = items.filter(i => !i.done);
-    save(items);
     render();
+
+    setBusy(true);
+    const { error } = await supabase.from(TABLE).delete().eq('done', true);
+    setBusy(false);
+
+    if (error) {
+      items = prevItems;
+      render();
+      setConn(false);
+      toast(`삭제 실패: ${error.message}`, 'err');
+      return;
+    }
+    setConn(true);
+    toast(`완료된 ${doneItems.length}개 항목을 지웠어요.`);
   };
 
   // Events
@@ -365,9 +515,18 @@
     }
   });
 
-  render();
+  // Realtime: keep other tabs / devices in sync
+  supabase
+    .channel('shopping_items-changes')
+    .on('postgres_changes',
+        { event: '*', schema: 'public', table: TABLE },
+        () => { fetchAll().catch(() => {}); })
+    .subscribe();
+
+  // Init
+  setConn(null);
+  fetchAll().catch(() => {});
   input.focus();
-})();
 </script>
 </body>
 </html>
