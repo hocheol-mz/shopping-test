@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>쇼핑 리스트</title>
+<style>
+  :root {
+    --bg: #f7f7f9;
+    --card: #ffffff;
+    --text: #1f2330;
+    --muted: #8a8f99;
+    --border: #e7e8ee;
+    --primary: #4f7df9;
+    --primary-hover: #3b67d9;
+    --danger: #ef5b5b;
+    --danger-hover: #d94444;
+    --done: #b8bcc4;
+    --shadow: 0 6px 24px rgba(30, 40, 80, 0.06);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 48px 16px 96px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    width: 100%;
+    max-width: 520px;
+  }
+
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    padding: 0 4px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .stats {
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  .add-row {
+    display: flex;
+    gap: 8px;
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .add-row input {
+    flex: 1;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 14px;
+    font-size: 15px;
+    outline: none;
+    transition: border-color .15s, box-shadow .15s;
+    background: #fafbfd;
+    color: var(--text);
+  }
+  .add-row input:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(79, 125, 249, 0.15);
+    background: #fff;
+  }
+  .add-row button {
+    border: none;
+    background: var(--primary);
+    color: #fff;
+    padding: 0 18px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .15s, transform .1s;
+  }
+  .add-row button:hover { background: var(--primary-hover); }
+  .add-row button:active { transform: scale(0.97); }
+  .add-row button:disabled {
+    background: #c9cfda;
+    cursor: not-allowed;
+  }
+
+  ul.list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+  li.item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    transition: background .15s;
+  }
+  li.item:last-child { border-bottom: none; }
+  li.item:hover { background: #fafbfd; }
+
+  .checkbox {
+    width: 22px;
+    height: 22px;
+    border: 2px solid #cbd0dc;
+    border-radius: 6px;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all .15s;
+    background: #fff;
+  }
+  .checkbox:hover { border-color: var(--primary); }
+  .checkbox.checked {
+    background: var(--primary);
+    border-color: var(--primary);
+  }
+  .checkbox.checked::after {
+    content: "";
+    width: 6px;
+    height: 11px;
+    border-right: 2px solid #fff;
+    border-bottom: 2px solid #fff;
+    transform: rotate(45deg) translate(-1px, -1px);
+  }
+
+  .item-text {
+    flex: 1;
+    font-size: 15px;
+    line-height: 1.4;
+    word-break: break-all;
+    transition: color .15s;
+  }
+  li.item.done .item-text {
+    color: var(--done);
+    text-decoration: line-through;
+  }
+
+  .delete-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 20px;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+    line-height: 1;
+    transition: color .15s, background .15s;
+  }
+  .delete-btn:hover {
+    color: var(--danger);
+    background: rgba(239, 91, 91, 0.08);
+  }
+
+  .empty {
+    padding: 56px 24px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .empty .emoji { font-size: 36px; display: block; margin-bottom: 10px; }
+
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    background: #fafbfd;
+    font-size: 13px;
+  }
+  .clear-done {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 13px;
+    transition: color .15s, background .15s;
+  }
+  .clear-done:hover {
+    color: var(--danger);
+    background: rgba(239, 91, 91, 0.08);
+  }
+  .clear-done:disabled {
+    color: #cfd3dc;
+    cursor: not-allowed;
+    background: transparent;
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <h1>🛒 쇼핑 리스트</h1>
+    <div class="stats" id="stats">항목 0개</div>
+  </header>
+
+  <div class="card">
+    <div class="add-row">
+      <input
+        type="text"
+        id="input"
+        placeholder="무엇을 살까요? (예: 계란, 우유)"
+        maxlength="80"
+        autocomplete="off" />
+      <button id="add-btn" type="button">추가</button>
+    </div>
+
+    <ul class="list" id="list"></ul>
+    <div class="empty" id="empty">
+      <span class="emoji">🧺</span>
+      장바구니가 비어있어요.<br/>오늘 필요한 것을 추가해보세요.
+    </div>
+
+    <div class="footer">
+      <span id="remaining">모두 완료!</span>
+      <button class="clear-done" id="clear-done" type="button">완료 항목 비우기</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'shopping-list-v1';
+
+  const $ = (id) => document.getElementById(id);
+  const input = $('input');
+  const addBtn = $('add-btn');
+  const listEl = $('list');
+  const emptyEl = $('empty');
+  const statsEl = $('stats');
+  const remainingEl = $('remaining');
+  const clearDoneBtn = $('clear-done');
+
+  const load = () => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch { return []; }
+  };
+  const save = (items) => {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); }
+    catch (e) { console.warn('저장 실패', e); }
+  };
+
+  let items = load();
+
+  const escape = (s) => String(s).replace(/[&<>"']/g, (c) => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+
+  const render = () => {
+    listEl.innerHTML = '';
+    if (items.length === 0) {
+      emptyEl.style.display = 'block';
+      listEl.style.display = 'none';
+    } else {
+      emptyEl.style.display = 'none';
+      listEl.style.display = 'block';
+      for (const it of items) {
+        const li = document.createElement('li');
+        li.className = 'item' + (it.done ? ' done' : '');
+        li.innerHTML = `
+          <span class="checkbox${it.done ? ' checked' : ''}" data-id="${it.id}" role="checkbox" aria-checked="${it.done}" tabindex="0"></span>
+          <span class="item-text">${escape(it.text)}</span>
+          <button class="delete-btn" data-id="${it.id}" aria-label="삭제" title="삭제">×</button>
+        `;
+        listEl.appendChild(li);
+      }
+    }
+    const total = items.length;
+    const done = items.filter(i => i.done).length;
+    const remain = total - done;
+    statsEl.textContent = `항목 ${total}개`;
+    remainingEl.textContent = total === 0
+      ? '비어있음'
+      : remain === 0 ? '🎉 모두 완료!' : `${remain}개 남음`;
+    clearDoneBtn.disabled = done === 0;
+  };
+
+  const addItem = () => {
+    const text = input.value.trim();
+    if (!text) { input.focus(); return; }
+    items.unshift({
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      text,
+      done: false
+    });
+    save(items);
+    input.value = '';
+    render();
+    input.focus();
+  };
+
+  const toggleItem = (id) => {
+    const it = items.find(i => i.id === id);
+    if (!it) return;
+    it.done = !it.done;
+    save(items);
+    render();
+  };
+
+  const deleteItem = (id) => {
+    items = items.filter(i => i.id !== id);
+    save(items);
+    render();
+  };
+
+  const clearDone = () => {
+    const doneCount = items.filter(i => i.done).length;
+    if (doneCount === 0) return;
+    if (!confirm(`완료된 ${doneCount}개 항목을 모두 지울까요?`)) return;
+    items = items.filter(i => !i.done);
+    save(items);
+    render();
+  };
+
+  // Events
+  addBtn.addEventListener('click', addItem);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addItem(); }
+  });
+  clearDoneBtn.addEventListener('click', clearDone);
+
+  listEl.addEventListener('click', (e) => {
+    const cb = e.target.closest('.checkbox');
+    const del = e.target.closest('.delete-btn');
+    if (cb) toggleItem(cb.dataset.id);
+    else if (del) deleteItem(del.dataset.id);
+  });
+  listEl.addEventListener('keydown', (e) => {
+    const cb = e.target.closest('.checkbox');
+    if (cb && (e.key === ' ' || e.key === 'Enter')) {
+      e.preventDefault();
+      toggleItem(cb.dataset.id);
+    }
+  });
+
+  render();
+  input.focus();
+})();
+</script>
+</body>
+</html>

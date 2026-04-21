@@ -1,0 +1,15 @@
+# Secrets — never commit
+.env
+.env.*
+
+# Local empathy-diary prototype contains an embedded OpenRouter API key;
+# keep it out of the public repo.
+diary.html
+
+# Editor / OS
+.DS_Store
+.vscode/
+.idea/
+
+# Claude local
+.claude/
